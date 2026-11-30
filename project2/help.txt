@@ -1,0 +1,11 @@
+ip tem 4 conjuntos de 8 bits (32 bits)
+__ . __ . __ . __
+
+bit mask tem 24 bits (ultimos 8 (32-24) bits sao pra pcs diferentes)
+
+
+Pimeira experiancia: Ligar direto tuxs
+
+TUX3 -----|<->|----- TUX4
+
+Segunda experiancia: Bridges no meio

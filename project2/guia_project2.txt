@@ -1,0 +1,118 @@
+Ligar os cabos:
+
+- Liga a porta E1 do tux42 a uma porta do switch - 20
+- Liga a porta E1 do tux43 a outra porta do switch. - 22
+- Liga a porta E1 do tux44 a outra porta do switch. - 24
+
+Passar o cabo da consola da porta1 para SW CONS (porta2) - permitir configurar o switch
+
+Ver se a luz verde está ligada, se não tiver, executar:
+(sudo) ifconfig if_e1 up
+
+Exp 1:
+
+atribuir endereços IP tux3: sudo ifconfig if_e1 172.16.40.1/24
+		      tux4: sudo ifconfig if_e1 172.16.40.254/24			
+Exp 2:
+  
+tux2: sudo ipconfig if_e1 172.16.41.1/24 
+  
+abrir GTKterm (ver o tux que tem o S0 ligado) e meter Port = /dev/ttyS0 e baudrate = 115200 (no painel de cima; configuration)
+executar aqui dentro: /system reset-configuration (carregar no enter e logar: Login-admin, pass-dar enter)
+
+no switch criar 2 bridges: /interface bridge add name=bridge40
+						     =bridge41
+
+remover da bridge predefinida as portas ligadas aos Tux: 
+ /interface bridge port remove [find interface=ether20]
+					       =ether22
+					       =ether24
+estes ethers correspondem aos valores do port do switch		
+
+adicionar as portas às bridges 30 e 31 correspondentes:
+ /interface bridge port add bridge=bridge40 interface=ether22
+ /interface bridge port add bridge=bridge40 interface=ether24
+ /interface bridge port add bridge=bridge41 interface=ether20
+
+(See rest of moodle guide)
+
+Exp 3:
+
+- Ligar o E2 do TU44 a uma porta do switch (18)
+
+tux4: sudo ifconfig if_e2 172.16.41.253/24
+
+adicionamos esta porta à bridge41 através do GTK term: 
+/interface bridge port remove [find interface=ether18]
+/interface bridge port add bridge=bridge41 interface=ether18
+
+sair do gtk term
+
+ativar o IP forwarding para encaminhar os pacotes que recebe:
+sudo sysctl net.ipv4.ip_forward=1
+
+permitir respostas a pings broadcast: 
+sudo sysctl net.ipv4.icmp_echo_ignore_broadcasts=0
+
+configurar iptables:
+sudo iptables -P FORWARD ACCEPT
+sudo iptables -F FORWARD
+
+Adicionar rotas:
+
+No tux43: sudo route add -net 172.16.41.0/24 gw 172.16.40.254
+No tux42: sudo route add -net 172.16.40.0/24 gw 172.16.41.253
+
+devia aparecer: (SIOCADDRT: File exists) se fizermos duas vezes
+
+
+Exp4:
+
+Ligar ether1 do Router à Porta24 switch
+Ligar ether2 do Router ao switch ether7
+Ligar switch ether7 à bridge Y1:
+	- /interface bridge port remove [find interface=ether7]
+	- /interface bridge port add bridge=bridge41 interface=ether7
+
+Tirar do SW Cons e meter em Router Cons
+
+No gtkterm do TUX4:
+	- /system reset-configuration
+	- /ip address add address=172.16.1.41/24 interface=ether1
+	- /ip address add address=172.16.41.254/24 interface=ether2
+Para confirmar: /ip address print
+
+
+Terminal:
+
+Tux 42:
+	- sudo route add -net 172.16.1.0/24 gw 172.16.41.254
+	- sudo route add -net 172.16.40.0/24 gw 172.16.41.253
+
+Tux 43:
+	- sudo route add -net 172.16.1.0/24 gw 172.16.40.254
+	- sudo route add -net 172.16.41.0/24 gw 172.16.40.254
+
+Tux 44:
+	- sudo route add -net 172.16.1.0/24 gw 172.16.41.254
+
+No gtkterm:
+	- /ip route add dst-address=172.16.40.0/24 gateway=172.16.41.253
+
+Ver se o NAT está ativo: /ip firewall nat print
+
+Para ver se está a funcionar, executar: ping -c 4 172.16.1.10
+
+Exp5:
+
+Para os tux2,3,4 executar: sudo nano /etc/resolv.conf
+
+limpo o conteúdo do ficheiro e coloco: nameserver 10.227.20.3
+Ctr+O, Enter, Ctrl+X
+
+Exp6:
+
+No tux3, entrar na pasta do código e executar: gcc download.c -o download (compilação) e 
+./download ftp://ftp.netlab.fe.up.pt/pub/NOME_FICHEIRO
+
+Confirmar se o ficheiro foi descarregado: ls -lh

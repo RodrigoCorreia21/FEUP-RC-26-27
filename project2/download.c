@@ -51,11 +51,20 @@ int read_line(int sockfd, char *buf, int maxlen)
 int send_cmd(int sockfd, const char *cmd)
 {
     char buf[MAX_LINE];
-    snprintf(buf, sizeof(buf), "%s\r\n", cmd);
-    int n = send(sockfd, buf, strlen(buf), 0);
-    if (n < 0) {
-        perror("send");
+    int len = snprintf(buf, sizeof(buf), "%s\r\n", cmd);
+    if (len < 0 || len >= (int)sizeof(buf)) {
+        fprintf(stderr, "Command too long.\n");
         return -1;
+    }
+
+    int total_sent = 0;
+    while (total_sent < len) {
+        int n = send(sockfd, buf + total_sent, len - total_sent, 0);
+        if (n <= 0) {
+            perror("send");
+            return -1;
+        }
+        total_sent += n;
     }
     return 0;
 }
@@ -157,11 +166,10 @@ int parse_url(const char *url, char *host, char *user, char *pass, char *path)
             pass[plen] = '\0';
         } else {
             int ulen = at - p;
-            if (ulen >= 256) return -1;
-            strncpy(user, p, ulen);
+            if (ulen == 0 || ulen >= 256) return -1;
+            memcpy(user, p, ulen);
             user[ulen] = '\0';
-            /* password remains default? RFC says if no password, use empty? 
-               We'll use anonymous@ for simplicity. */
+            pass[0] = '\0';
         }
         p = at + 1;
     }
@@ -171,13 +179,15 @@ int parse_url(const char *url, char *host, char *user, char *pass, char *path)
     slash = strchr(p, '/');
     if (slash) {
         int hlen = slash - host_start;
-        if (hlen >= 256) return -1;
-        strncpy(host, host_start, hlen);
+        if (hlen == 0 || hlen >= 256) return -1;
+        if (strlen(slash) >= MAX_PATH) return -1;
+        memcpy(host, host_start, hlen);
         host[hlen] = '\0';
-        strcpy(path, slash); /* include leading '/' */
+        strcpy(path, slash); /* safe: length already verified < MAX_PATH */
     } else {
-        strcpy(host, host_start);
-        strcpy(path, "/"); /* default to root */
+        if (strlen(host_start) == 0 || strlen(host_start) >= 256) return -1;
+        strcpy(host, host_start); /* safe: length already verified < 256 */
+        strcpy(path, "/");
     }
 
     return 0;
@@ -354,25 +364,39 @@ int ftp_download(const char *url)
     char buf[4096];
     ssize_t n;
     long total = 0;
+    int write_err = 0;
     while ((n = recv(data_sock, buf, sizeof(buf), 0)) > 0) {
         if (fwrite(buf, 1, n, fp) != (size_t)n) {
             perror("fwrite");
+            write_err = 1;
             break;
         }
         total += n;
     }
     fclose(fp);
-    printf("Downloaded %ld bytes to '%s'\n", total, filename);
+    close(data_sock);
 
-    /* Read final reply after transfer */
+    if (n < 0 || write_err) {
+        if (n < 0) perror("recv");
+        fprintf(stderr, "Phase: file transfer failed.\n");
+        close(ctrl_sock);
+        return 1;
+    }
+
+    /* Read and verify final reply after transfer */
     code = read_reply(ctrl_sock, reply, sizeof(reply));
+    if (code != 226 && code != 250) {
+        fprintf(stderr, "Phase: transfer completion failed (%d).\n%s\n", code, reply);
+        close(ctrl_sock);
+        return 1;
+    }
     printf("Server: %s", reply);
+    printf("Downloaded %ld bytes to '%s'\n", total, filename);
 
     /* QUIT */
     send_cmd(ctrl_sock, "QUIT");
     read_reply(ctrl_sock, reply, sizeof(reply));
 
-    close(data_sock);
     close(ctrl_sock);
     return 0;
 }
